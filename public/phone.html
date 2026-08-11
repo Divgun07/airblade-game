@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>AIRBLADE — Controller</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{ --bg:#0a0e18; --cyan:#4de8d4; --coral:#ff6b4a; --lime:#d4ff3d; --ink:#e7ecf5; --dim:#7c8aa8; --line:rgba(77,232,212,.18); }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; height:100%; width:100%; overflow:hidden; background:radial-gradient(ellipse at 50% 20%,#0d1322,#0a0e18 75%);
+    font-family:'Space Grotesk',sans-serif; color:var(--ink); touch-action:none; overscroll-behavior:none;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; padding:22px; text-align:center;}
+  .mono{font-family:'JetBrains Mono',monospace;}
+  .eyebrow{font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:.3em; color:var(--cyan); text-transform:uppercase; opacity:.85; margin-bottom:8px;}
+  h1{font-size:32px; margin:0 0 6px; font-weight:700;
+    background:linear-gradient(180deg,#fff,var(--cyan)); -webkit-background-clip:text; background-clip:text; color:transparent;}
+  .sub{color:var(--dim); font-size:13px; max-width:280px; line-height:1.5; margin-bottom:22px;}
+  #dot{width:10px; height:10px; border-radius:50%; background:var(--coral); display:inline-block; margin-right:8px; box-shadow:0 0 8px var(--coral);}
+  #dot.live{background:var(--cyan); box-shadow:0 0 8px var(--cyan);}
+  #status{font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--dim); display:flex; align-items:center; margin-bottom:26px;}
+  .bigBtn{font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:17px; color:var(--bg);
+    background:linear-gradient(180deg,var(--cyan),#2fb8a6); border:none; border-radius:14px; padding:18px 40px; cursor:pointer;
+    box-shadow:0 0 30px rgba(77,232,212,.35), 0 6px 0 #1f8f80;}
+  .bigBtn:active{transform:translateY(4px); box-shadow:0 0 20px rgba(77,232,212,.3), 0 2px 0 #1f8f80;}
+  #panel{display:none; width:100%; max-width:320px;}
+  #panel.on{display:block;}
+  #swingMeter{width:100%; height:14px; background:rgba(255,255,255,.06); border-radius:8px; overflow:hidden; margin:14px 0 4px; border:1px solid var(--line);}
+  #swingFill{height:100%; width:0%; background:linear-gradient(90deg,var(--cyan),var(--lime)); transition:width .05s linear;}
+  .qgrid{display:grid; grid-template-columns:1fr 1fr; gap:4px 14px; font-size:12px; color:var(--cyan); margin-top:14px;}
+  .qgrid b{color:var(--dim); font-weight:400;}
+  .ghostBtn{margin-top:20px; background:transparent; border:1px solid var(--line); color:var(--dim);
+    font-family:'JetBrains Mono',monospace; font-size:12px; padding:10px 20px; border-radius:10px;}
+  #note{margin-top:14px; font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--coral); min-height:14px;}
+</style>
+</head>
+<body>
+  <div class="eyebrow">Phone Controller</div>
+  <h1>AIRBLADE</h1>
+  <div class="sub">This phone streams live motion to the game on your laptop. Hold it like a blade.</div>
+
+  <div id="status"><span id="dot"></span><span id="statusText">Not connected</span></div>
+
+  <button id="startBtn" class="bigBtn">Enable Motion &amp; Connect</button>
+  <div id="note"></div>
+  <div id="sensorNote" style="font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--dim); min-height:14px; margin-top:4px;"></div>
+
+  <div id="panel">
+    <div style="font-size:10px; letter-spacing:.16em; color:var(--dim); text-transform:uppercase;">Swing Power</div>
+    <div id="swingMeter"><div id="swingFill"></div></div>
+    <div class="qgrid mono">
+      <span><b>w</b> <span id="qw">1.00</span></span>
+      <span><b>x</b> <span id="qx">0.00</span></span>
+      <span><b>y</b> <span id="qy">0.00</span></span>
+      <span><b>z</b> <span id="qz">0.00</span></span>
+    </div>
+    <button id="recalBtn" class="ghostBtn">Recalibrate center</button>
+  </div>
+
+<script>
+(() => {
+"use strict";
+const D2R = Math.PI/180;
+function qMul(a,b){return {w:a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z,x:a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y,y:a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x,z:a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w};}
+function qNorm(a){let n=Math.sqrt(a.w*a.w+a.x*a.x+a.y*a.y+a.z*a.z)||1;return {w:a.w/n,x:a.x/n,y:a.y/n,z:a.z/n};}
+function qFromAxisAngle(ax,ay,az,angle){const mag=Math.sqrt(ax*ax+ay*ay+az*az);if(mag<1e-9)return {w:1,x:0,y:0,z:0};const half=angle/2,s=Math.sin(half)/mag;return {w:Math.cos(half),x:ax*s,y:ay*s,z:az*s};}
+function qFromEuler(alpha,beta,gamma){const _x=(beta||0)*D2R/2,_y=(gamma||0)*D2R/2,_z=(alpha||0)*D2R/2;const cX=Math.cos(_x),cY=Math.cos(_y),cZ=Math.cos(_z);const sX=Math.sin(_x),sY=Math.sin(_y),sZ=Math.sin(_z);return qNorm({w:cX*cY*cZ-sX*sY*sZ,x:sX*cY*cZ-cX*sY*sZ,y:cX*sY*cZ+sX*cY*sZ,z:cX*cY*sZ+sX*sY*cZ});}
+function qNlerp(a,b,t){let dot=a.w*b.w+a.x*b.x+a.y*b.y+a.z*b.z;let bb=b;if(dot<0)bb={w:-b.w,x:-b.x,y:-b.y,z:-b.z};return qNorm({w:a.w+(bb.w-a.w)*t,x:a.x+(bb.x-a.x)*t,y:a.y+(bb.y-a.y)*t,z:a.z+(bb.z-a.z)*t});}
+
+let qState = {w:1,x:0,y:0,z:0};
+let qCal = {w:1,x:0,y:0,z:0};
+let lastMotionT = null;
+let angularSpeedDeg = 0;
+let sawFirstEvent = false;
+
+function handleMotion(e){
+  sawFirstEvent = true;
+  const now = e.timeStamp || performance.now();
+  if (lastMotionT===null){ lastMotionT=now; return; }
+  let dt = (now-lastMotionT)/1000; lastMotionT = now;
+  if (!isFinite(dt)||dt<=0) return;
+  dt = Math.min(dt,0.08);
+  const rr = e.rotationRate;
+  if (!rr) return;
+  const wx=(rr.beta||0)*D2R, wy=(rr.gamma||0)*D2R, wz=(rr.alpha||0)*D2R;
+  angularSpeedDeg = Math.sqrt((rr.alpha||0)**2+(rr.beta||0)**2+(rr.gamma||0)**2);
+  const angle = Math.sqrt(wx*wx+wy*wy+wz*wz)*dt;
+  if (angle>0){ const dq=qFromAxisAngle(wx,wy,wz,angle); qState = qNorm(qMul(qState,dq)); }
+}
+// BUGFIX: angularSpeedDeg was computed ONLY from DeviceMotionEvent.rotationRate,
+// which several Android/browser combos report as null (or a stuck 0,0,0) even
+// though devicemotion fires normally. When that happens the swing meter, and the
+// "s" value streamed to the display, never move -- so the display can never tell
+// a real swing happened. As a fallback we also estimate angular speed purely from
+// how fast the orientation quaternion itself is changing, which only requires
+// deviceorientation (much more widely supported) and needs no extra permission
+// beyond what's already requested.
+let lastOrientQ = null, lastOrientT = null, orientSpeedDeg = 0;
+function handleOrientation(e){
+  if (e.alpha===null) return;
+  const qAbs = qFromEuler(e.alpha,e.beta,e.gamma);
+  qState = qNlerp(qState, qAbs, 0.035);
+
+  const now = performance.now();
+  if (lastOrientQ && lastOrientT!==null){
+    const dt = (now-lastOrientT)/1000;
+    if (dt>0 && dt<0.5){
+      const dq = qMul(qConj(lastOrientQ), qAbs);
+      const angleDeg = 2*Math.acos(Math.max(-1,Math.min(1,Math.abs(dq.w)))) * 180/Math.PI;
+      orientSpeedDeg = angleDeg/dt;
+    }
+  }
+  lastOrientQ = qAbs; lastOrientT = now;
+}
+function qConj(a){return {w:a.w,x:-a.x,y:-a.y,z:-a.z};}
+function calibrate(){ qCal = qConj(qState); }
+
+/* ---- WebSocket connection (connects back to the server that served this page) ---- */
+let ws = null;
+let connected = false;
+function connectWS(){
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}?role=phone`);
+  ws.onopen = () => { connected = true; setStatus(true); };
+  ws.onclose = () => { connected = false; setStatus(false); setTimeout(connectWS, 1500); };
+  ws.onerror = () => { connected = false; setStatus(false); };
+}
+function setStatus(live){
+  document.getElementById('dot').classList.toggle('live', live);
+  document.getElementById('statusText').textContent = live ? 'Connected to laptop' : 'Reconnecting…';
+}
+
+function needsPermission(){
+  return (typeof DeviceMotionEvent!=='undefined' && typeof DeviceMotionEvent.requestPermission==='function');
+}
+async function enable(){
+  try{
+    if (needsPermission()){
+      const r1 = await DeviceMotionEvent.requestPermission();
+      let r2 = 'granted';
+      if (typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
+        r2 = await DeviceOrientationEvent.requestPermission();
+      }
+      if (r1!=='granted' || r2!=='granted'){
+        document.getElementById('note').textContent = 'Motion permission denied.';
+        return;
+      }
+    }
+    window.addEventListener('devicemotion', handleMotion, true);
+    window.addEventListener('deviceorientation', handleOrientation, true);
+    connectWS();
+    calibrate();
+    document.getElementById('startBtn').style.display = 'none';
+    document.getElementById('panel').classList.add('on');
+    streamLoop();
+    setTimeout(()=>{
+      if (!sawFirstEvent){
+        document.getElementById('sensorNote').style.color = 'var(--coral)';
+        document.getElementById('sensorNote').textContent =
+          location.protocol === 'https:'
+            ? 'No sensor data received. Try closing and reopening this page.'
+            : 'No sensor data received — this page must be loaded over HTTPS for motion sensors to work.';
+      }
+    }, 2500);
+  }catch(err){
+    document.getElementById('note').textContent = 'Motion unavailable on this device/browser.';
+  }
+}
+
+function streamLoop(){
+  requestAnimationFrame(streamLoop);
+  document.getElementById('qw').textContent = qState.w.toFixed(2);
+  document.getElementById('qx').textContent = qState.x.toFixed(2);
+  document.getElementById('qy').textContent = qState.y.toFixed(2);
+  document.getElementById('qz').textContent = qState.z.toFixed(2);
+  const streamedSpeed = Math.max(angularSpeedDeg, orientSpeedDeg);
+  document.getElementById('swingFill').style.width = Math.min(100, streamedSpeed/6) + '%';
+  if (ws && ws.readyState === WebSocket.OPEN){
+    ws.send(JSON.stringify({t:'m', w:qState.w, x:qState.x, y:qState.y, z:qState.z, cw:qCal.w, cx:qCal.x, cy:qCal.y, cz:qCal.z, s:streamedSpeed}));
+  }
+}
+
+document.getElementById('startBtn').addEventListener('click', enable);
+document.getElementById('recalBtn').addEventListener('click', calibrate);
+
+// keep screen awake if supported
+if ('wakeLock' in navigator){
+  document.addEventListener('click', async function reqWake(){
+    try{ await navigator.wakeLock.request('screen'); }catch(e){}
+  }, {once:true});
+}
+})();
+</script>
+</body>
+</html>

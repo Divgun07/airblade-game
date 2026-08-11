@@ -1,0 +1,14 @@
+{
+  "name": "airblade-motion-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Phone-as-controller motion relay for AIRBLADE fruit slicer",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.16.0",
+    "selfsigned": "^2.4.1"
+  }
+}
